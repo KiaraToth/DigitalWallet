@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,7 +14,7 @@ import (
 	"digitalwallet/internal/users"
 )
 
-const usage = "usage: go run ./cmd/wallet [reset | reset-test | grant-admin @tag | revoke-admin @tag]"
+const usage = "usage: go run ./cmd/wallet [reset | reset-test | grant-admin <usertag> | revoke-admin <usertag>]"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -73,6 +74,8 @@ func run(logger *slog.Logger, args []string) error {
 			return err
 		}
 		logger.Info("admin rights revoked", "tag", args[1])
+	case len(args) == 1 && (args[0] == "grant-admin" || args[0] == "revoke-admin"):
+		return fmt.Errorf("%s needs a usertag, such as: go run ./cmd/wallet %s ana (in PowerShell, write @ana in quotes or leave out the @)", args[0], args[0])
 	default:
 		return errors.New(usage)
 	}

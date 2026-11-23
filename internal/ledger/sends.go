@@ -24,8 +24,7 @@ type SendRequest struct {
 var (
 	ErrNoReceiver       = errors.New("name the receiver by usertag or by wallet, not both")
 	ErrReceiverNotFound = errors.New("the receiver was not found")
-	ErrSendToSelf       = errors.New("you can't send money to your own usertag")
-	ErrSameWallet       = errors.New("the sending and receiving wallet are the same")
+	ErrSendToSelf       = errors.New("you can't send money to yourself")
 )
 
 type receiver struct {
@@ -73,9 +72,6 @@ func (s *Service) Send(ctx context.Context, userID, key string, send SendRequest
 func (s *Service) receiver(ctx context.Context, senderID string, from money.Currency, send SendRequest) (receiver, error) {
 	switch {
 	case send.ToWallet != "" && send.ToUser == "":
-		if send.ToWallet == send.FromWallet {
-			return receiver{}, ErrSameWallet
-		}
 		if !database.IsID(send.ToWallet) {
 			return receiver{}, ErrReceiverNotFound
 		}
@@ -91,6 +87,9 @@ func (s *Service) receiver(ctx context.Context, senderID string, from money.Curr
 		}
 		if err != nil {
 			return receiver{}, err
+		}
+		if to.userID == senderID {
+			return receiver{}, ErrSendToSelf
 		}
 		to.currency.Rate, _ = new(big.Rat).SetString(rate)
 		return to, nil

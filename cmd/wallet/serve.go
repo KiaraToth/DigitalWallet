@@ -21,8 +21,13 @@ const shutdownTimeout = 10 * time.Second
 func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, db *pgxpool.Pool) error {
 	wallets := ledger.NewService(db, fraud.NewChecker(db, cfg.FraudTimeLimit, cfg.FraudFallback))
 	server := &http.Server{
-		Addr:              cfg.Address,
-		Handler:           api.New(users.NewService(db), wallets, fraud.NewRules(db), logger, cfg.SecureCookie).Handler(),
+		Addr: cfg.Address,
+		Handler: api.New(users.NewService(db), wallets, fraud.NewRules(db), logger, api.Settings{
+			SecureCookie:   cfg.SecureCookie,
+			FraudTimeLimit: cfg.FraudTimeLimit,
+			FraudFallback:  cfg.FraudFallback,
+			HoldExpiry:     cfg.HoldExpiry,
+		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

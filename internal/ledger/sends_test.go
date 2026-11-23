@@ -226,6 +226,7 @@ func TestSendRefusesBadReceivers(t *testing.T) {
 	ctx := context.Background()
 	ana := f.newUser(t)
 	from := f.newWallet(t, ana.ID, "EUR", "10")
+	other := f.newWallet(t, ana.ID, "HUF", "")
 
 	tests := []struct {
 		name string
@@ -234,7 +235,8 @@ func TestSendRefusesBadReceivers(t *testing.T) {
 	}{
 		{"to yourself", ledger.SendRequest{FromWallet: from.ID, ToUser: ana.Tag, Amount: "1"}, ledger.ErrSendToSelf},
 		{"unknown usertag", ledger.SendRequest{FromWallet: from.ID, ToUser: "@nobody_here", Amount: "1"}, ledger.ErrReceiverNotFound},
-		{"the same wallet", ledger.SendRequest{FromWallet: from.ID, ToWallet: from.ID, Amount: "1"}, ledger.ErrSameWallet},
+		{"the same wallet", ledger.SendRequest{FromWallet: from.ID, ToWallet: from.ID, Amount: "1"}, ledger.ErrSendToSelf},
+		{"your own other wallet", ledger.SendRequest{FromWallet: from.ID, ToWallet: other.ID, Amount: "1"}, ledger.ErrSendToSelf},
 		{"no receiver", ledger.SendRequest{FromWallet: from.ID, Amount: "1"}, ledger.ErrNoReceiver},
 		{"two receivers", ledger.SendRequest{FromWallet: from.ID, ToUser: "x", ToWallet: from.ID, Amount: "1"}, ledger.ErrNoReceiver},
 	}

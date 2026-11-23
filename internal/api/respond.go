@@ -42,7 +42,6 @@ var failures = []struct {
 	{ledger.ErrMissingKey, http.StatusBadRequest, "idempotency_key_missing"},
 	{ledger.ErrNoReceiver, http.StatusBadRequest, "invalid_receiver"},
 	{ledger.ErrSendToSelf, http.StatusBadRequest, "invalid_receiver"},
-	{ledger.ErrSameWallet, http.StatusBadRequest, "invalid_receiver"},
 	{ledger.ErrUnknownCurrency, http.StatusBadRequest, "unknown_currency"},
 	{ledger.ErrInvalidRate, http.StatusBadRequest, "invalid_rate"},
 	{ledger.ErrBaseRate, http.StatusBadRequest, "invalid_rate"},

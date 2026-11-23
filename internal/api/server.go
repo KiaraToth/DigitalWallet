@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -13,16 +14,23 @@ import (
 	"digitalwallet/internal/users"
 )
 
-type Server struct {
-	users        *users.Service
-	ledger       *ledger.Service
-	rules        *fraud.Rules
-	logger       *slog.Logger
-	secureCookie bool
+type Settings struct {
+	SecureCookie   bool
+	FraudTimeLimit time.Duration
+	FraudFallback  string
+	HoldExpiry     time.Duration
 }
 
-func New(people *users.Service, money *ledger.Service, rules *fraud.Rules, logger *slog.Logger, secureCookie bool) *Server {
-	return &Server{users: people, ledger: money, rules: rules, logger: logger, secureCookie: secureCookie}
+type Server struct {
+	users    *users.Service
+	ledger   *ledger.Service
+	rules    *fraud.Rules
+	logger   *slog.Logger
+	settings Settings
+}
+
+func New(people *users.Service, money *ledger.Service, rules *fraud.Rules, logger *slog.Logger, settings Settings) *Server {
+	return &Server{users: people, ledger: money, rules: rules, logger: logger, settings: settings}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -60,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/{id}/top-ups", s.handleUser(s.topUp))
 				r.Post("/{id}/withdrawals", s.handleUser(s.withdraw))
 			})
+			r.Get("/overview", s.handleUser(s.overview))
 			r.Get("/transfers", s.handleUser(s.history))
 			r.Post("/transfers", s.handleUser(s.send))
 
@@ -71,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 					r.Post("/", s.handleUser(s.saveRule))
 					r.Post("/test", s.handleUser(s.testRule))
 					r.Put("/{rule_id}", s.handleUser(s.saveRule))
+					r.Get("/{rule_id}/history", s.handleUser(s.ruleHistory))
 					r.Post("/{rule_id}/disable", s.handleUser(s.disableRule))
 				})
 				r.Get("/decisions", s.handleUser(s.decisions))

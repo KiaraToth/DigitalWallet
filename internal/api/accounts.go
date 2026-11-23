@@ -59,7 +59,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, email, pas
 	}
 
 	cookie := &http.Cookie{Name: sessionCookie, Value: token, Path: "/",
-		HttpOnly: true, Secure: s.secureCookie, SameSite: http.SameSiteLaxMode}
+		HttpOnly: true, Secure: s.settings.SecureCookie, SameSite: http.SameSiteLaxMode}
 	if remember {
 		cookie.MaxAge = int(users.RememberFor.Seconds())
 	}
@@ -109,7 +109,7 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request, me signedIn) er
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.secureCookie, SameSite: http.SameSiteLaxMode})
+		HttpOnly: true, Secure: s.settings.SecureCookie, SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

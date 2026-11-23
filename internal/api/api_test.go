@@ -41,7 +41,8 @@ type answer struct {
 func start(t *testing.T) testServer {
 	app, owner := testdb.Open(t)
 	wallets := ledger.NewService(app, fraud.NewChecker(app, time.Second, fraud.Hold))
-	handler := api.New(users.NewService(app), wallets, fraud.NewRules(app), slog.New(slog.NewTextHandler(io.Discard, nil)), false).Handler()
+	handler := api.New(users.NewService(app), wallets, fraud.NewRules(app), slog.New(slog.NewTextHandler(io.Discard, nil)),
+		api.Settings{FraudTimeLimit: time.Second, FraudFallback: fraud.Hold, HoldExpiry: 24 * time.Hour}).Handler()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return testServer{url: server.URL, owner: owner}
@@ -195,7 +196,7 @@ func TestAdminEndpoints(t *testing.T) {
 	if err := users.SetAdmin(context.Background(), server.owner, adminTag, true); err != nil {
 		t.Fatal(err)
 	}
-	if rules := admin.call("GET", "/v1/rules", nil); rules.status != http.StatusOK || rules.body["version"].(float64) < 1 {
+	if rules := admin.call("GET", "/v1/rules", nil); rules.status != http.StatusOK || len(rules.body["rules"].([]any)) < 2 {
 		t.Fatalf("GET /v1/rules = %d %v", rules.status, rules.body)
 	}
 
@@ -212,6 +213,19 @@ func TestAdminEndpoints(t *testing.T) {
 		t.Fatalf("a send matching the hold rule: %d %v, want 202 held", held.status, held.body)
 	}
 	holdID := held.body["id"].(string)
+
+	holds := admin.call("GET", "/v1/holds", nil).body["holds"].([]any)
+	if len(holds) == 0 || holds[0].(map[string]any)["expires_at"] == nil {
+		t.Errorf("GET /v1/holds = %v, want held transfers with an expiry", holds)
+	}
+	history := admin.call("GET", "/v1/rules/"+ruleID+"/history", nil).body["versions"].([]any)
+	if len(history) != 1 || history[0].(map[string]any)["changed_by"] != adminTag {
+		t.Errorf("rule history = %v, want one version saved by the admin", history)
+	}
+	overview := ana.call("GET", "/v1/overview", nil).body
+	if fraudStats := overview["fraud"].(map[string]any); fraudStats["held"].(float64) != 1 || fraudStats["time_limit_ms"].(float64) != 1000 {
+		t.Errorf("ana's overview = %v, want one held send and the 1 s time limit", overview)
+	}
 
 	decisions := admin.call("GET", "/v1/decisions?transfer="+holdID, nil).body["decisions"].([]any)
 	if len(decisions) != 1 || decisions[0].(map[string]any)["rule_id"] != ruleID {

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -35,6 +34,7 @@ type transferView struct {
 	Rate       string     `json:"rate"`
 	CreatedAt  time.Time  `json:"created_at"`
 	PostedAt   *time.Time `json:"posted_at,omitempty"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 }
 
 type currencies struct {
@@ -112,21 +112,28 @@ func (s *Server) wallets(w http.ResponseWriter, r *http.Request, me signedIn) er
 		return err
 	}
 
-	var total int64
+	var available, held int64
 	views := make([]walletView, len(wallets))
 	for i, wallet := range wallets {
 		views[i] = loaded.wallet(wallet)
-		inBase, err := money.Convert(wallet.Balance, loaded.byCode[wallet.Currency], loaded.base)
-		if err != nil && !errors.Is(err, money.ErrTooSmall) {
-			return err
-		}
-		total += inBase
+		available += loaded.inBase(wallet.Balance, wallet.Currency)
+		held += loaded.inBase(wallet.Held, wallet.Currency)
 	}
 	return writeJSON(w, http.StatusOK, map[string]any{
 		"base_currency": loaded.base.Code,
-		"total":         money.Format(total, loaded.base),
+		"total":         money.Format(available+held, loaded.base),
+		"available":     money.Format(available, loaded.base),
+		"held":          money.Format(held, loaded.base),
 		"wallets":       views,
 	})
+}
+
+func (c currencies) inBase(units int64, code string) int64 {
+	converted, err := money.Convert(units, c.byCode[code], c.base)
+	if err != nil {
+		return 0
+	}
+	return converted
 }
 
 func (s *Server) openWallet(w http.ResponseWriter, r *http.Request, me signedIn) error {

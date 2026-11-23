@@ -23,12 +23,36 @@ type decisionView struct {
 	CreatedAt      time.Time    `json:"created_at"`
 }
 
+type ruleVersionView struct {
+	fraud.Rule
+	Version   int64     `json:"version"`
+	Enabled   bool      `json:"enabled"`
+	ChangedBy *string   `json:"changed_by,omitempty"`
+	ChangedAt time.Time `json:"changed_at"`
+}
+
+func viewRuleVersions(versions []fraud.RuleVersion) []ruleVersionView {
+	views := make([]ruleVersionView, len(versions))
+	for i, v := range versions {
+		views[i] = ruleVersionView{Rule: v.Rule, Version: v.Version, Enabled: v.Enabled, ChangedBy: v.ChangedBy, ChangedAt: v.ChangedAt.UTC()}
+	}
+	return views
+}
+
 func (s *Server) listRules(w http.ResponseWriter, r *http.Request, me signedIn) error {
-	version, rules, err := s.rules.Active(r.Context())
+	latest, err := s.rules.Latest(r.Context())
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"version": version, "rules": rules})
+	return writeJSON(w, http.StatusOK, map[string]any{"rules": viewRuleVersions(latest)})
+}
+
+func (s *Server) ruleHistory(w http.ResponseWriter, r *http.Request, me signedIn) error {
+	history, err := s.rules.History(r.Context(), r.PathValue("rule_id"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"versions": viewRuleVersions(history)})
 }
 
 func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, me signedIn) error {
@@ -118,7 +142,12 @@ func (s *Server) holds(w http.ResponseWriter, r *http.Request, me signedIn) erro
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"holds": loaded.transfers(items)})
+	holds := loaded.transfers(items)
+	for i := range holds {
+		expires := holds[i].CreatedAt.Add(s.settings.HoldExpiry)
+		holds[i].ExpiresAt = &expires
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"holds": holds})
 }
 
 func (s *Server) approveHold(w http.ResponseWriter, r *http.Request, me signedIn) error {
