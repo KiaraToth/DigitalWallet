@@ -11,7 +11,7 @@ import (
 
 var tables = []string{
 	`CREATE TABLE IF NOT EXISTS currencies (
-		code       text PRIMARY KEY CHECK (code ~ '^[A-Z]{3}$'),
+		code       text PRIMARY KEY CHECK (char_length(code) = 3 AND translate(code, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '') = ''),
 		decimals   smallint NOT NULL CHECK (decimals BETWEEN 0 AND 4),
 		rate       numeric(20, 8) NOT NULL CHECK (rate > 0),
 		is_base    boolean NOT NULL DEFAULT false,
@@ -23,7 +23,7 @@ var tables = []string{
 	`CREATE TABLE IF NOT EXISTS users (
 		id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 		email               text NOT NULL UNIQUE CHECK (email = lower(email)),
-		tag                 text NOT NULL UNIQUE CHECK (tag ~ '^[a-z0-9_]{3,20}$'),
+		tag                 text NOT NULL UNIQUE CHECK (char_length(tag) BETWEEN 3 AND 20 AND translate(tag, 'abcdefghijklmnopqrstuvwxyz0123456789_', '') = ''),
 		name                text NOT NULL,
 		password_hash       text NOT NULL,
 		time_zone           text NOT NULL DEFAULT 'UTC',
@@ -195,25 +195,25 @@ func grantsTo(role string) []string {
 	}
 }
 
-func CreateSchema(ctx context.Context, owner *pgxpool.Pool, appRole string) error {
-	statements := slices.Concat(tables, grantsTo(pgx.Identifier{appRole}.Sanitize()))
+func Prepare(ctx context.Context, owner *pgxpool.Pool, appRole string) error {
+	statements := slices.Concat(tables, grantsTo(pgx.Identifier{appRole}.Sanitize()), referenceData)
 
 	return pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
 		for _, statement := range statements {
 			if _, err := tx.Exec(ctx, statement); err != nil {
-				return fmt.Errorf("creating the schema: %w\n%s", err, statement)
+				return fmt.Errorf("preparing the database: %w\n%s", err, statement)
 			}
 		}
 		return nil
 	})
 }
 
-func ResetSchema(ctx context.Context, owner *pgxpool.Pool, appRole string) error {
+func Reset(ctx context.Context, owner *pgxpool.Pool, appRole string) error {
 	if _, err := owner.Exec(ctx, "DROP SCHEMA public CASCADE"); err != nil {
 		return fmt.Errorf("dropping the schema: %w", err)
 	}
 	if _, err := owner.Exec(ctx, "CREATE SCHEMA public"); err != nil {
 		return fmt.Errorf("creating an empty schema: %w", err)
 	}
-	return CreateSchema(ctx, owner, appRole)
+	return Prepare(ctx, owner, appRole)
 }

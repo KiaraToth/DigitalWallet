@@ -45,12 +45,12 @@ func run(logger *slog.Logger, args []string) error {
 
 	switch {
 	case len(args) == 0:
-		if err := database.CreateSchema(ctx, owner, appRole); err != nil {
+		if err := database.Prepare(ctx, owner, appRole); err != nil {
 			return err
 		}
 		logger.Info("database ready", "database", db.Config().ConnConfig.Database)
 	case len(args) == 1 && args[0] == "reset":
-		if err := database.ResetSchema(ctx, owner, appRole); err != nil {
+		if err := database.Reset(ctx, owner, appRole); err != nil {
 			return err
 		}
 		logger.Info("database reset", "database", db.Config().ConnConfig.Database)
