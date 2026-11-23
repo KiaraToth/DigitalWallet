@@ -9,8 +9,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/crypto/bcrypt"
+
+	"digitalwallet/internal/database"
 )
 
 const (
@@ -98,7 +99,7 @@ func (s *Service) Sessions(ctx context.Context, userID string) ([]Session, error
 }
 
 func (s *Service) RevokeSession(ctx context.Context, userID, sessionID string) error {
-	if !isID(sessionID) {
+	if !database.IsID(sessionID) {
 		return ErrSessionNotFound
 	}
 	result, err := s.db.Exec(ctx,
@@ -116,9 +117,4 @@ func (s *Service) RevokeSession(ctx context.Context, userID, sessionID string) e
 func hashToken(token string) []byte {
 	sum := sha256.Sum256([]byte(token))
 	return sum[:]
-}
-
-func isID(text string) bool {
-	var id pgtype.UUID
-	return id.Scan(text) == nil
 }

@@ -195,8 +195,10 @@ func grantsTo(role string) []string {
 	}
 }
 
+const prepareLock = `SELECT pg_advisory_xact_lock(hashtext('digitalwallet.prepare'))`
+
 func Prepare(ctx context.Context, owner *pgxpool.Pool, appRole string) error {
-	statements := slices.Concat(tables, grantsTo(pgx.Identifier{appRole}.Sanitize()), referenceData)
+	statements := slices.Concat([]string{prepareLock}, tables, grantsTo(pgx.Identifier{appRole}.Sanitize()), referenceData)
 
 	return pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
 		for _, statement := range statements {
