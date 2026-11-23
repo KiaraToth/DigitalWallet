@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"io/fs"
-	"net/url"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -42,16 +41,14 @@ func Open(t *testing.T) (app, owner *pgxpool.Pool) {
 
 func connect(t *testing.T, mainURL string) *pgxpool.Pool {
 	t.Helper()
-	testURL, err := url.Parse(mainURL)
+	testURL, err := database.TestURL(mainURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	testURL.Path += "_test"
 
-	pool, err := database.Connect(context.Background(), testURL.String())
+	pool, err := database.Connect(context.Background(), testURL)
 	if err != nil {
-		t.Fatalf("%v\nCreate the test database once, in psql as postgres:\n  CREATE DATABASE %s OWNER <the owner role>;",
-			err, strings.TrimPrefix(testURL.Path, "/"))
+		t.Fatalf("%v\nCreate the test database once, in psql as postgres:\n  CREATE DATABASE <main database>_test OWNER <the owner role>;", err)
 	}
 	t.Cleanup(pool.Close)
 	return pool

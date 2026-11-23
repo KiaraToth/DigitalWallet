@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -29,4 +30,13 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 func IsID(text string) bool {
 	var id pgtype.UUID
 	return id.Scan(text) == nil
+}
+
+func TestURL(mainURL string) (string, error) {
+	parsed, err := url.Parse(mainURL)
+	if err != nil {
+		return "", err
+	}
+	parsed.Path += "_test"
+	return parsed.String(), nil
 }

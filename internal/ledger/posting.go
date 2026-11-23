@@ -2,130 +2,106 @@ package ledger
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
-	"digitalwallet/internal/database"
-	"digitalwallet/internal/money"
 )
 
 type Transfer struct {
 	ID          string
 	Kind        string
 	FromAccount string
-	ToAccount   *string
 	Currency    string
 	Amount      int64
+	ToUser      *string
+	ToAccount   *string
+	ToCurrency  string
+	ToAmount    int64
+	Rate        string
 	Status      string
 	Reason      *string
 	CreatedAt   time.Time
 	PostedAt    *time.Time
 }
 
-const transferColumns = "id, kind, from_account, to_account, currency, amount, status, reason, created_at, posted_at"
+const transferColumns = `id, kind, from_account, currency, amount, to_user, to_account,
+	to_currency, to_amount, rate::text, status, reason, created_at, posted_at`
 
 const (
-	Posted            = "posted"
-	Declined          = "declined"
-	InsufficientFunds = "insufficient_funds"
+	Posted   = "posted"
+	Held     = "held"
+	Declined = "declined"
 )
 
-func (s *Service) TopUp(ctx context.Context, userID, walletID, amount string) (Transfer, error) {
-	currency, units, err := s.walletAmount(ctx, userID, walletID, amount)
+const (
+	InsufficientFunds = "insufficient_funds"
+	DeclinedByRule    = "rule"
+	DeclinedByTimeout = "fallback"
+)
+
+type newTransfer struct {
+	kind       string
+	from       string
+	toUser     string
+	to         string
+	currency   string
+	amount     int64
+	toCurrency string
+	toAmount   int64
+	rate       string
+}
+
+type leg struct {
+	account  string
+	currency string
+	amount   int64
+}
+
+func post(ctx context.Context, tx pgx.Tx, t newTransfer, status string, legs []leg) (Transfer, error) {
+	moved, err := move(ctx, tx, legs)
 	if err != nil {
 		return Transfer{}, err
 	}
-	system, err := s.systemAccount(ctx, walletID, currency)
+	if !moved {
+		return record(ctx, tx, t, Declined, InsufficientFunds)
+	}
+
+	transfer, err := record(ctx, tx, t, status, "")
 	if err != nil {
 		return Transfer{}, err
 	}
-	return s.post(ctx, "top_up", system, walletID, currency, units)
-}
-
-func (s *Service) Withdraw(ctx context.Context, userID, walletID, amount string) (Transfer, error) {
-	currency, units, err := s.walletAmount(ctx, userID, walletID, amount)
-	if err != nil {
-		return Transfer{}, err
-	}
-	system, err := s.systemAccount(ctx, walletID, currency)
-	if err != nil {
-		return Transfer{}, err
-	}
-	return s.post(ctx, "withdrawal", walletID, system, currency, units)
-}
-
-func (s *Service) walletAmount(ctx context.Context, userID, walletID, amount string) (string, int64, error) {
-	if !database.IsID(walletID) {
-		return "", 0, ErrWalletNotFound
-	}
-	var currency money.Currency
-	err := s.db.QueryRow(ctx,
-		`SELECT currencies.code, currencies.decimals
-		FROM accounts JOIN currencies ON currencies.code = accounts.currency
-		WHERE accounts.id = $1 AND accounts.user_id = $2 AND accounts.closed_at IS NULL`,
-		walletID, userID).Scan(&currency.Code, &currency.Decimals)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", 0, ErrWalletNotFound
-	}
-	if err != nil {
-		return "", 0, err
-	}
-
-	units, err := money.Parse(amount, currency)
-	return currency.Code, units, err
-}
-
-func (s *Service) systemAccount(ctx context.Context, walletID, currency string) (string, error) {
-	var id string
-	err := s.db.QueryRow(ctx,
-		`SELECT id FROM accounts WHERE kind = 'system' AND currency = $1
-		ORDER BY md5(id::text || $2) LIMIT 1`,
-		currency, walletID).Scan(&id)
-	return id, err
-}
-
-func (s *Service) post(ctx context.Context, kind, from, to, currency string, amount int64) (Transfer, error) {
-	var transfer Transfer
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE`, from, to); err != nil {
-			return err
+	for _, leg := range legs {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO entries (transfer_id, account_id, currency, amount) VALUES ($1, $2, $3, $4)`,
+			transfer.ID, leg.account, leg.currency, leg.amount); err != nil {
+			return Transfer{}, err
 		}
+	}
+	return transfer, nil
+}
 
-		debited, err := changeBalance(ctx, tx, from, -amount)
+func move(ctx context.Context, tx pgx.Tx, legs []leg) (bool, error) {
+	accounts := make([]string, len(legs))
+	for i, leg := range legs {
+		accounts[i] = leg.account
+	}
+	if _, err := tx.Exec(ctx, `SELECT FROM accounts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, accounts); err != nil {
+		return false, err
+	}
+
+	for i, leg := range legs {
+		changed, err := changeBalance(ctx, tx, leg.account, leg.amount)
 		if err != nil {
-			return err
+			return false, err
 		}
-		if !debited {
-			transfer, err = insertTransfer(ctx, tx,
-				`INSERT INTO transfers (kind, from_account, to_account, currency, amount, to_currency, to_amount, rate, status, reason)
-				VALUES ($1, $2, $3, $4, $5, $4, $5, 1, 'declined', $6)`,
-				kind, from, to, currency, amount, InsufficientFunds)
-			return err
+		if !changed && i == 0 {
+			return false, nil
 		}
-
-		credited, err := changeBalance(ctx, tx, to, amount)
-		if err != nil {
-			return err
+		if !changed {
+			return false, ErrWalletNotFound
 		}
-		if !credited {
-			return ErrWalletNotFound
-		}
-
-		transfer, err = insertTransfer(ctx, tx,
-			`INSERT INTO transfers (kind, from_account, to_account, currency, amount, to_currency, to_amount, rate, status, posted_at)
-			VALUES ($1, $2, $3, $4, $5, $4, $5, 1, 'posted', now())`,
-			kind, from, to, currency, amount)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx,
-			`INSERT INTO entries (transfer_id, account_id, currency, amount) VALUES ($1, $2, $4, $5), ($1, $3, $4, $6)`,
-			transfer.ID, from, to, currency, -amount, amount)
-		return err
-	})
-	return transfer, err
+	}
+	return true, nil
 }
 
 func changeBalance(ctx context.Context, tx pgx.Tx, accountID string, change int64) (bool, error) {
@@ -139,7 +115,20 @@ func changeBalance(ctx context.Context, tx pgx.Tx, accountID string, change int6
 	return result.RowsAffected() == 1, nil
 }
 
-func insertTransfer(ctx context.Context, tx pgx.Tx, insert string, args ...any) (Transfer, error) {
-	rows, _ := tx.Query(ctx, insert+` RETURNING `+transferColumns, args...)
+func record(ctx context.Context, tx pgx.Tx, t newTransfer, status, reason string) (Transfer, error) {
+	rows, _ := tx.Query(ctx,
+		`INSERT INTO transfers (kind, from_account, currency, amount, to_user, to_account,
+			to_currency, to_amount, rate, status, reason, posted_at)
+		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, NULLIF($6, '')::uuid,
+			$7, $8, $9, $10, NULLIF($11, ''), CASE WHEN $10 = 'posted' THEN now() END)
+		RETURNING `+transferColumns,
+		t.kind, t.from, t.currency, t.amount, t.toUser, t.to,
+		t.toCurrency, t.toAmount, t.rate, status, reason)
 	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Transfer])
+}
+
+func serviceAccount(ctx context.Context, tx pgx.Tx, kind, currency string) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id FROM accounts WHERE kind = $1 AND currency = $2`, kind, currency).Scan(&id)
+	return id, err
 }

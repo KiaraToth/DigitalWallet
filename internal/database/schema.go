@@ -72,7 +72,7 @@ var tables = []string{
 		to_account   uuid,
 		to_currency  text NOT NULL,
 		to_amount    bigint NOT NULL CHECK (to_amount > 0),
-		rate         numeric(20, 8) NOT NULL CHECK (rate > 0),
+		rate         numeric(24, 12) NOT NULL CHECK (rate > 0),
 		status       text NOT NULL CHECK (status IN ('posted', 'held', 'declined')),
 		reason       text CHECK (reason IN ('rule', 'fallback', 'insufficient_funds', 'analyst_declined', 'hold_expired')),
 		created_at   timestamptz NOT NULL DEFAULT now(),
@@ -83,7 +83,7 @@ var tables = []string{
 		FOREIGN KEY (to_account, to_currency) REFERENCES accounts (id, currency) ON DELETE RESTRICT,
 		CONSTRAINT transfers_distinct_accounts CHECK (to_account IS NULL OR from_account <> to_account),
 		CONSTRAINT transfers_to_user_iff_transfer CHECK ((kind = 'transfer') = (to_user IS NOT NULL)),
-		CONSTRAINT transfers_no_receiver_only_when_declined CHECK (to_account IS NOT NULL OR status = 'declined'),
+		CONSTRAINT transfers_receiver_when_posted CHECK (to_account IS NOT NULL OR status <> 'posted'),
 		CONSTRAINT transfers_same_currency_one_to_one CHECK (currency <> to_currency OR (amount = to_amount AND rate = 1)),
 		CONSTRAINT transfers_reason_iff_declined CHECK ((status = 'declined') = (reason IS NOT NULL)),
 		CONSTRAINT transfers_posted_at_iff_posted CHECK ((status = 'posted') = (posted_at IS NOT NULL))
@@ -135,7 +135,6 @@ var tables = []string{
 		key             text NOT NULL,
 		request_hash    text NOT NULL,
 		transfer_id     uuid REFERENCES transfers ON DELETE RESTRICT,
-		response_status int,
 		response_body   text,
 		created_at      timestamptz NOT NULL DEFAULT now(),
 		CONSTRAINT idempotency_keys_key_unique UNIQUE (user_id, key)
@@ -190,7 +189,7 @@ func grantsTo(role string) []string {
 		"GRANT SELECT, INSERT, UPDATE (balance, closed_at) ON accounts TO " + role,
 		"GRANT SELECT, INSERT, UPDATE (to_account, status, reason, posted_at, resolved_by, resolved_at) ON transfers TO " + role,
 		"GRANT SELECT, INSERT ON entries, rules, decisions TO " + role,
-		"GRANT SELECT, INSERT, UPDATE (transfer_id, response_status, response_body) ON idempotency_keys TO " + role,
+		"GRANT SELECT, INSERT, UPDATE (transfer_id, response_body) ON idempotency_keys TO " + role,
 		"GRANT SELECT, INSERT, UPDATE (published_at) ON outbox TO " + role,
 	}
 }

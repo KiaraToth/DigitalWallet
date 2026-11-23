@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"digitalwallet/internal/database"
+	"digitalwallet/internal/fraud"
 )
 
 type Wallet struct {
@@ -29,11 +30,12 @@ var (
 )
 
 type Service struct {
-	db *pgxpool.Pool
+	db      *pgxpool.Pool
+	checker *fraud.Checker
 }
 
-func NewService(db *pgxpool.Pool) *Service {
-	return &Service{db: db}
+func NewService(db *pgxpool.Pool, checker *fraud.Checker) *Service {
+	return &Service{db: db, checker: checker}
 }
 
 func (s *Service) OpenWallet(ctx context.Context, userID, currency string) (Wallet, error) {

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"digitalwallet/internal/fraud"
 	"digitalwallet/internal/ledger"
 	"digitalwallet/internal/testdb"
 	"digitalwallet/internal/users"
@@ -21,7 +23,12 @@ type fixture struct {
 
 func setup(t *testing.T) fixture {
 	app, _ := testdb.Open(t)
-	return fixture{db: app, ledger: ledger.NewService(app), users: users.NewService(app)}
+	checker := fraud.NewChecker(app, time.Second, fraud.Hold)
+	return fixture{db: app, ledger: ledger.NewService(app, checker), users: users.NewService(app)}
+}
+
+func key() string {
+	return testdb.Unique("k")
 }
 
 func (f fixture) newUser(t *testing.T) users.User {
@@ -44,7 +51,7 @@ func (f fixture) newWallet(t *testing.T, userID, currency, topUp string) ledger.
 		t.Fatal(err)
 	}
 	if topUp != "" {
-		if _, err := f.ledger.TopUp(ctx, userID, wallet.ID, topUp); err != nil {
+		if _, err := f.ledger.TopUp(ctx, userID, key(), wallet.ID, topUp); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -88,11 +95,11 @@ func TestTopUpAndWithdraw(t *testing.T) {
 	user := f.newUser(t)
 	wallet := f.newWallet(t, user.ID, "EUR", "")
 
-	topUp, err := f.ledger.TopUp(ctx, user.ID, wallet.ID, "25.50")
+	topUp, err := f.ledger.TopUp(ctx, user.ID, key(), wallet.ID, "25.50")
 	if err != nil || topUp.Status != ledger.Posted || topUp.Amount != 2550 || topUp.PostedAt == nil {
 		t.Fatalf("TopUp(25.50) = %+v, %v", topUp, err)
 	}
-	withdrawal, err := f.ledger.Withdraw(ctx, user.ID, wallet.ID, "10")
+	withdrawal, err := f.ledger.Withdraw(ctx, user.ID, key(), wallet.ID, "10")
 	if err != nil || withdrawal.Status != ledger.Posted {
 		t.Fatalf("Withdraw(10) = %+v, %v", withdrawal, err)
 	}
@@ -100,7 +107,7 @@ func TestTopUpAndWithdraw(t *testing.T) {
 		t.Fatalf("balance = %d, want 1550", got)
 	}
 
-	declined, err := f.ledger.Withdraw(ctx, user.ID, wallet.ID, "100")
+	declined, err := f.ledger.Withdraw(ctx, user.ID, key(), wallet.ID, "100")
 	if err != nil || declined.Status != ledger.Declined || declined.Reason == nil || *declined.Reason != ledger.InsufficientFunds {
 		t.Fatalf("Withdraw(100) = %+v, %v; want declined for insufficient funds", declined, err)
 	}
@@ -108,7 +115,7 @@ func TestTopUpAndWithdraw(t *testing.T) {
 		t.Fatalf("balance after the declined withdrawal = %d, want 1550", got)
 	}
 
-	if _, err := f.ledger.TopUp(ctx, user.ID, wallet.ID, "0.001"); err == nil {
+	if _, err := f.ledger.TopUp(ctx, user.ID, key(), wallet.ID, "0.001"); err == nil {
 		t.Error("TopUp(0.001 EUR) succeeded, want an amount error")
 	}
 }
@@ -126,7 +133,7 @@ func TestConcurrentWithdrawalsNeverOverdraw(t *testing.T) {
 	)
 	for range 25 {
 		wg.Go(func() {
-			transfer, err := f.ledger.Withdraw(context.Background(), user.ID, wallet.ID, "1.00")
+			transfer, err := f.ledger.Withdraw(context.Background(), user.ID, key(), wallet.ID, "1.00")
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -159,7 +166,7 @@ func TestCloseWallet(t *testing.T) {
 	if err := f.ledger.CloseWallet(ctx, user.ID, wallet.ID); !errors.Is(err, ledger.ErrWalletNotEmpty) {
 		t.Fatalf("closing a wallet with money: error = %v, want %v", err, ledger.ErrWalletNotEmpty)
 	}
-	if _, err := f.ledger.Withdraw(ctx, user.ID, wallet.ID, "5"); err != nil {
+	if _, err := f.ledger.Withdraw(ctx, user.ID, key(), wallet.ID, "5"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.ledger.CloseWallet(ctx, user.ID, wallet.ID); err != nil {
@@ -170,7 +177,7 @@ func TestCloseWallet(t *testing.T) {
 	if len(wallets) != 0 {
 		t.Errorf("a closed wallet is still listed: %+v", wallets)
 	}
-	if _, err := f.ledger.TopUp(ctx, user.ID, wallet.ID, "1"); !errors.Is(err, ledger.ErrWalletNotFound) {
+	if _, err := f.ledger.TopUp(ctx, user.ID, key(), wallet.ID, "1"); !errors.Is(err, ledger.ErrWalletNotFound) {
 		t.Errorf("top-up of a closed wallet: error = %v, want %v", err, ledger.ErrWalletNotFound)
 	}
 }
@@ -181,13 +188,13 @@ func TestWalletsArePrivate(t *testing.T) {
 	owner, stranger := f.newUser(t), f.newUser(t)
 	wallet := f.newWallet(t, owner.ID, "EUR", "20")
 
-	if _, err := f.ledger.Withdraw(ctx, stranger.ID, wallet.ID, "1"); !errors.Is(err, ledger.ErrWalletNotFound) {
+	if _, err := f.ledger.Withdraw(ctx, stranger.ID, key(), wallet.ID, "1"); !errors.Is(err, ledger.ErrWalletNotFound) {
 		t.Errorf("a stranger's withdrawal: error = %v, want %v", err, ledger.ErrWalletNotFound)
 	}
 	if err := f.ledger.CloseWallet(ctx, stranger.ID, wallet.ID); !errors.Is(err, ledger.ErrWalletNotFound) {
 		t.Errorf("a stranger closing the wallet: error = %v, want %v", err, ledger.ErrWalletNotFound)
 	}
-	if _, err := f.ledger.TopUp(ctx, owner.ID, "not-an-id", "1"); !errors.Is(err, ledger.ErrWalletNotFound) {
+	if _, err := f.ledger.TopUp(ctx, owner.ID, key(), "not-an-id", "1"); !errors.Is(err, ledger.ErrWalletNotFound) {
 		t.Errorf("a malformed wallet ID: error = %v, want %v", err, ledger.ErrWalletNotFound)
 	}
 }
@@ -197,7 +204,7 @@ func TestBalancesMatchEntries(t *testing.T) {
 	ctx := context.Background()
 	user := f.newUser(t)
 	wallet := f.newWallet(t, user.ID, "HUF", "1500")
-	if _, err := f.ledger.Withdraw(ctx, user.ID, wallet.ID, "400"); err != nil {
+	if _, err := f.ledger.Withdraw(ctx, user.ID, key(), wallet.ID, "400"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -13,7 +13,7 @@ import (
 	"digitalwallet/internal/users"
 )
 
-const usage = "usage: go run ./cmd/wallet [reset | grant-admin @tag | revoke-admin @tag]"
+const usage = "usage: go run ./cmd/wallet [reset | reset-test | grant-admin @tag | revoke-admin @tag]"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -56,6 +56,11 @@ func run(logger *slog.Logger, args []string) error {
 			return err
 		}
 		logger.Info("database reset", "database", db.Config().ConnConfig.Database)
+	case len(args) == 1 && args[0] == "reset-test":
+		if err := resetTestDatabase(ctx, cfg); err != nil {
+			return err
+		}
+		logger.Info("test database reset")
 	case len(args) == 2 && args[0] == "grant-admin":
 		if err := users.SetAdmin(ctx, owner, args[1], true); err != nil {
 			return err
@@ -70,4 +75,28 @@ func run(logger *slog.Logger, args []string) error {
 		return errors.New(usage)
 	}
 	return nil
+}
+
+func resetTestDatabase(ctx context.Context, cfg config.Config) error {
+	ownerURL, err := database.TestURL(cfg.OwnerDatabaseURL)
+	if err != nil {
+		return err
+	}
+	appURL, err := database.TestURL(cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+
+	owner, err := database.Connect(ctx, ownerURL)
+	if err != nil {
+		return err
+	}
+	defer owner.Close()
+	app, err := database.Connect(ctx, appURL)
+	if err != nil {
+		return err
+	}
+	defer app.Close()
+
+	return database.Reset(ctx, owner, app.Config().ConnConfig.User)
 }
