@@ -34,6 +34,14 @@ func (r *Rules) At(ctx context.Context, version int64) (RuleSet, error) {
 	if err != nil {
 		return RuleSet{}, err
 	}
+	rules, err := r.definitions(ctx, version)
+	if err != nil {
+		return RuleSet{}, err
+	}
+	return NewRuleSet(version, rules, base)
+}
+
+func (r *Rules) definitions(ctx context.Context, version int64) ([]Rule, error) {
 	rows, _ := r.db.Query(ctx,
 		`SELECT definition FROM (
 			SELECT DISTINCT ON (rule_id) enabled, definition FROM rules
@@ -42,11 +50,7 @@ func (r *Rules) At(ctx context.Context, version int64) (RuleSet, error) {
 		) AS latest
 		WHERE enabled`,
 		version)
-	rules, err := pgx.CollectRows(rows, pgx.RowTo[Rule])
-	if err != nil {
-		return RuleSet{}, err
-	}
-	return NewRuleSet(version, rules, base)
+	return pgx.CollectRows(rows, pgx.RowTo[Rule])
 }
 
 func (r *Rules) Save(ctx context.Context, rule Rule, adminID string) (int64, error) {

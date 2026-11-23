@@ -26,7 +26,7 @@ const walletColumns = "id, currency, balance, created_at"
 var (
 	ErrWalletNotFound  = errors.New("the wallet was not found")
 	ErrUnknownCurrency = errors.New("the currency is not supported")
-	ErrWalletNotEmpty  = errors.New("only an empty wallet can be removed")
+	ErrWalletNotEmpty  = errors.New("only an empty wallet with no held sends can be removed")
 )
 
 type Service struct {
@@ -65,7 +65,9 @@ func (s *Service) CloseWallet(ctx context.Context, userID, walletID string) erro
 		return ErrWalletNotFound
 	}
 	result, err := s.db.Exec(ctx,
-		`UPDATE accounts SET closed_at = now() WHERE id = $1 AND user_id = $2 AND closed_at IS NULL`,
+		`UPDATE accounts SET closed_at = now()
+		WHERE id = $1 AND user_id = $2 AND closed_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM transfers WHERE from_account = $1 AND status = 'held')`,
 		walletID, userID)
 	if violates(err, "accounts_closed_only_when_empty") {
 		return ErrWalletNotEmpty
@@ -73,10 +75,21 @@ func (s *Service) CloseWallet(ctx context.Context, userID, walletID string) erro
 	if err != nil {
 		return err
 	}
-	if result.RowsAffected() == 0 {
-		return ErrWalletNotFound
+	if result.RowsAffected() == 1 {
+		return nil
 	}
-	return nil
+
+	var open bool
+	err = s.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND user_id = $2 AND closed_at IS NULL)`,
+		walletID, userID).Scan(&open)
+	if err != nil {
+		return err
+	}
+	if open {
+		return ErrWalletNotEmpty
+	}
+	return ErrWalletNotFound
 }
 
 func violates(err error, constraint string) bool {

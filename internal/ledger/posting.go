@@ -70,14 +70,18 @@ func post(ctx context.Context, tx pgx.Tx, t newTransfer, status string, legs []l
 	if err != nil {
 		return Transfer{}, err
 	}
+	return transfer, writeEntries(ctx, tx, transfer.ID, legs)
+}
+
+func writeEntries(ctx context.Context, tx pgx.Tx, transferID string, legs []leg) error {
 	for _, leg := range legs {
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO entries (transfer_id, account_id, currency, amount) VALUES ($1, $2, $3, $4)`,
-			transfer.ID, leg.account, leg.currency, leg.amount); err != nil {
-			return Transfer{}, err
+			transferID, leg.account, leg.currency, leg.amount); err != nil {
+			return err
 		}
 	}
-	return transfer, nil
+	return nil
 }
 
 func move(ctx context.Context, tx pgx.Tx, legs []leg) (bool, error) {

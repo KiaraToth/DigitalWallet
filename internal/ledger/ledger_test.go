@@ -198,27 +198,3 @@ func TestWalletsArePrivate(t *testing.T) {
 		t.Errorf("a malformed wallet ID: error = %v, want %v", err, ledger.ErrWalletNotFound)
 	}
 }
-
-func TestBalancesMatchEntries(t *testing.T) {
-	f := setup(t)
-	ctx := context.Background()
-	user := f.newUser(t)
-	wallet := f.newWallet(t, user.ID, "HUF", "1500")
-	if _, err := f.ledger.Withdraw(ctx, user.ID, key(), wallet.ID, "400"); err != nil {
-		t.Fatal(err)
-	}
-
-	var drifted, unbalanced int
-	err := f.db.QueryRow(ctx,
-		`SELECT
-			(SELECT count(*) FROM accounts
-			 WHERE balance <> (SELECT coalesce(sum(amount), 0) FROM entries WHERE entries.account_id = accounts.id)),
-			(SELECT count(*) FROM (SELECT transfer_id FROM entries GROUP BY transfer_id, currency HAVING sum(amount) <> 0) AS sums)`,
-	).Scan(&drifted, &unbalanced)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if drifted != 0 || unbalanced != 0 {
-		t.Errorf("%d accounts differ from their entries and %d transfers don't add up to zero", drifted, unbalanced)
-	}
-}

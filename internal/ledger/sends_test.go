@@ -21,6 +21,20 @@ func (f fixture) count(t *testing.T, query string, args ...any) int {
 	return n
 }
 
+func (f fixture) holdAmount(t *testing.T, amount string) {
+	t.Helper()
+	ctx := context.Background()
+	admin := f.newUser(t)
+	rules := fraud.NewRules(f.db)
+	ruleID := testdb.Unique("hold")
+	if _, err := rules.Save(ctx, fraud.Rule{RuleID: ruleID, Priority: 1, Action: fraud.Hold, When: fraud.When{All: []fraud.Condition{
+		{Metric: fraud.Amount, Op: "==", Value: json.Number(amount)},
+	}}}, admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rules.Disable(context.Background(), ruleID, admin.ID) })
+}
+
 func TestSendToUser(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -126,17 +140,9 @@ func TestSixthSendInAMinuteIsDeclined(t *testing.T) {
 func TestHeldSendSetsTheMoneyAside(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	ana, bob, admin := f.newUser(t), f.newUser(t), f.newUser(t)
+	ana, bob := f.newUser(t), f.newUser(t)
 	from := f.newWallet(t, ana.ID, "EUR", "1000")
-
-	rules := fraud.NewRules(f.db)
-	ruleID := testdb.Unique("hold")
-	if _, err := rules.Save(ctx, fraud.Rule{RuleID: ruleID, Priority: 1, Action: fraud.Hold, When: fraud.When{All: []fraud.Condition{
-		{Metric: fraud.Amount, Op: "==", Value: json.Number("777.77")},
-	}}}, admin.ID); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { rules.Disable(context.Background(), ruleID, admin.ID) })
+	f.holdAmount(t, "777.77")
 
 	held, err := f.ledger.Send(ctx, ana.ID, key(), ledger.SendRequest{FromWallet: from.ID, ToUser: bob.Tag, Amount: "777.77"})
 	if err != nil || held.Status != ledger.Held || held.ToAccount != nil || held.PostedAt != nil {
