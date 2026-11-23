@@ -16,4 +16,13 @@ var referenceData = []string{
 	WHERE NOT EXISTS (
 		SELECT 1 FROM accounts WHERE accounts.kind = 'system' AND accounts.currency = currencies.code
 	)`,
+
+	`INSERT INTO rules (rule_id, enabled, definition)
+	SELECT rule_id, true, definition::jsonb FROM (VALUES
+		('amount-limit', '{"rule_id": "amount-limit", "priority": 10, "action": "decline",
+			"when": {"all": [{"metric": "amount", "op": ">", "value": 10000}]}}'),
+		('velocity-1m', '{"rule_id": "velocity-1m", "priority": 20, "action": "decline",
+			"when": {"all": [{"metric": "transfer_count", "window_seconds": 60, "op": ">=", "value": 5}]}}')
+	) AS defaults (rule_id, definition)
+	WHERE NOT EXISTS (SELECT 1 FROM rules)`,
 }
