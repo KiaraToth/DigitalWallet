@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	_ "time/tzdata"
 
 	"digitalwallet/internal/config"
 	"digitalwallet/internal/database"
+	"digitalwallet/internal/users"
 )
 
-const usage = "usage: go run ./cmd/wallet [reset]"
+const usage = "usage: go run ./cmd/wallet [reset | grant-admin @tag | revoke-admin @tag]"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -54,6 +56,16 @@ func run(logger *slog.Logger, args []string) error {
 			return err
 		}
 		logger.Info("database reset", "database", db.Config().ConnConfig.Database)
+	case len(args) == 2 && args[0] == "grant-admin":
+		if err := users.SetAdmin(ctx, owner, args[1], true); err != nil {
+			return err
+		}
+		logger.Info("admin rights granted", "tag", args[1])
+	case len(args) == 2 && args[0] == "revoke-admin":
+		if err := users.SetAdmin(ctx, owner, args[1], false); err != nil {
+			return err
+		}
+		logger.Info("admin rights revoked", "tag", args[1])
 	default:
 		return errors.New(usage)
 	}
