@@ -51,6 +51,8 @@ func run(logger *slog.Logger, args []string) error {
 			return err
 		}
 		logger.Info("database ready", "database", db.Config().ConnConfig.Database)
+		owner.Close()
+		return serve(ctx, logger, cfg, db)
 	case len(args) == 1 && args[0] == "reset":
 		if err := database.Reset(ctx, owner, appRole); err != nil {
 			return err

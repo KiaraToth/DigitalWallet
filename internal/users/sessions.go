@@ -16,7 +16,7 @@ import (
 
 const (
 	idleTimeout = 12 * time.Hour
-	rememberFor = 30 * 24 * time.Hour
+	RememberFor = 30 * 24 * time.Hour
 )
 
 type Session struct {
@@ -54,7 +54,7 @@ func (s *Service) SignIn(ctx context.Context, email, password, userAgent string,
 
 	lifetime := idleTimeout
 	if remember {
-		lifetime = rememberFor
+		lifetime = RememberFor
 	}
 	token := rand.Text()
 	_, err = s.db.Exec(ctx,

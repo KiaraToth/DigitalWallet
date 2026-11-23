@@ -18,10 +18,13 @@ type Wallet struct {
 	ID        string
 	Currency  string
 	Balance   int64
+	Held      int64
 	CreatedAt time.Time
 }
 
-const walletColumns = "id, currency, balance, created_at"
+const walletColumns = `accounts.id, accounts.currency, accounts.balance,
+	(SELECT coalesce(sum(amount), 0) FROM transfers WHERE from_account = accounts.id AND status = 'held'),
+	accounts.created_at`
 
 var (
 	ErrWalletNotFound  = errors.New("the wallet was not found")

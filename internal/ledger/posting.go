@@ -24,8 +24,9 @@ type Transfer struct {
 	PostedAt    *time.Time
 }
 
-const transferColumns = `id, kind, from_account, currency, amount, to_user, to_account,
-	to_currency, to_amount, rate::text, status, reason, created_at, posted_at`
+const transferColumns = `transfers.id, transfers.kind, transfers.from_account, transfers.currency, transfers.amount,
+	transfers.to_user, transfers.to_account, transfers.to_currency, transfers.to_amount, transfers.rate::text,
+	transfers.status, transfers.reason, transfers.created_at, transfers.posted_at`
 
 const (
 	Posted   = "posted"
