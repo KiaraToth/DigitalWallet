@@ -1,0 +1,27 @@
+{
+  "scenario": "load",
+  "label": "redis-500rps",
+  "users": 10000,
+  "traffic_seconds": 60,
+  "requests": 18537,
+  "requests_per_second": 308.95,
+  "request_failed_rate": 0,
+  "checks_pass_rate": 1,
+  "latency_ms": {
+    "avg": 1244.9358434119397,
+    "p50": 1251.279216,
+    "p90": 1458.6546952,
+    "p95": 1516.5345864,
+    "p99": 1647.99693936,
+    "max": 1785.48649
+  },
+  "dropped_iterations": 12385,
+  "posted": 17615,
+  "held": 0,
+  "declined": 0,
+  "declined_by_rule": 0,
+  "declined_no_funds": 0,
+  "declined_by_fallback": 0,
+  "replay_same_transfer_rate": 1,
+  "thresholds_ok": false
+}

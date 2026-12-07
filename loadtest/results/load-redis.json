@@ -1,0 +1,56 @@
+{
+  "k6": {
+    "scenario": "load",
+    "label": "redis",
+    "users": 1000,
+    "traffic_seconds": 120,
+    "requests": 6317,
+    "requests_per_second": 52.641666666666666,
+    "request_failed_rate": 0,
+    "checks_pass_rate": 1,
+    "latency_ms": {
+      "avg": 7.376136575906296,
+      "p50": 7.32878,
+      "p90": 8.5677966,
+      "p95": 9.8851014,
+      "p99": 11.937434,
+      "max": 33.24894
+    },
+    "dropped_iterations": 0,
+    "posted": 6001,
+    "held": 0,
+    "declined": 0,
+    "declined_by_rule": 0,
+    "declined_no_funds": 0,
+    "declined_by_fallback": 0,
+    "replay_same_transfer_rate": 1,
+    "thresholds_ok": true
+  },
+  "server": {
+    "fraud_checks": 6001.0,
+    "fraud_decisions": {
+      "allow": 6001.0,
+      "decline": 0.0
+    },
+    "fallback_count": 0.0,
+    "fallback_rate": 0.0,
+    "fraud_check_ms": {
+      "p50": 0.2552313712146989,
+      "p95": 0.4849396053079279,
+      "p99": 0.8181313131313118
+    },
+    "transfers_by_status": {
+      "posted": 6001.0,
+      "declined": 0.0
+    },
+    "posted_share": 1.0,
+    "held_share": 0.0,
+    "declined_share": 0.0,
+    "db_pool_waits": 12770.0,
+    "outbox_drained_after_seconds": 4.6469385623931885,
+    "outbox_unpublished_now": 0.0,
+    "ledger_check_ran_after_run": true,
+    "ledger_problems": 0.0
+  },
+  "k6_exit_code": 0
+}

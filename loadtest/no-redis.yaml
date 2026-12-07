@@ -1,0 +1,5 @@
+# For comparing: run the wallet with recent behaviour read from PostgreSQL instead of Redis. docker compose -f compose.yaml -f loadtest/no-redis.yaml up -d --force-recreate wallet
+services:
+  wallet:
+    environment:
+      REDIS_URL: ""
