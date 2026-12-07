@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Throwaway passwords for databases that exist only during the run (the PostgreSQL superuser's is written out in the service and the init step).
+  WALLET_OWNER_PASSWORD: ciownerpass
+  WALLET_APP_PASSWORD: ciapppass
+
+jobs:
+  go:
+    name: Go (vet, tests with -race)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-admin-pass
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      # One broker the tests reach through the published port, so it advertises localhost:9092.
+      kafka:
+        image: apache/kafka:3.9.0
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+          KAFKA_NUM_PARTITIONS: 3
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+          KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+        ports: ["9092:9092"]
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
+          --health-interval 10s --health-timeout 15s --health-retries 12 --health-start-period 20s
+    env:
+      DATABASE_URL: postgres://wallet_app:ciapppass@localhost:5432/wallet?sslmode=disable
+      OWNER_DATABASE_URL: postgres://wallet_owner:ciownerpass@localhost:5432/wallet?sslmode=disable
+      REDIS_TEST_URL: redis://localhost:6379/0
+      KAFKA_TEST_BROKERS: localhost:9092
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # The same script Docker Compose runs on a new data volume: it makes the two roles and the wallet and wallet_test databases.
+      - name: Create the roles and databases
+        env:
+          PGHOST: localhost
+          PGPASSWORD: ci-admin-pass
+          POSTGRES_USER: postgres
+        run: sh deploy/postgres/init.sh
+
+      - run: go vet ./...
+
+      # The tests build the tables themselves in wallet_test.
+      - run: go test -race -count=1 ./...
+
+  frontend:
+    name: Frontend (tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  compose:
+    name: Compose (config, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_PASSWORD: ci-admin-pass
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: docker compose config --quiet
+      - run: docker compose build
+
+  # Starts the whole system and checks it end to end.
+  smoke:
+    name: Smoke (whole system in Compose)
+    if: github.ref == 'refs/heads/main'
+    needs: [go, frontend, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Makes the ledger check after the load test run within seconds.
+      DRIFT_CHECK_SECONDS: "20"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write .env with throwaway passwords
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 12)"
+            echo "WALLET_OWNER_PASSWORD=$(openssl rand -hex 12)"
+            echo "WALLET_APP_PASSWORD=$(openssl rand -hex 12)"
+          } > .env
+
+      - run: docker compose up --build --detach --wait
+
+      - name: Smoke test
+        run: python3 scripts/smoke.py
+
+      # The k6 smoke scenario: one user for 30 seconds, then the same checks as a real load run (outbox drained, ledger clean, no fallbacks).
+      - name: Load test, smoke scenario
+        run: python3 loadtest/run.py smoke --label ci --users 100
+
+      - name: Show the logs if it failed
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+      - name: Stop and delete everything
+        if: always()
+        run: docker compose down -v
