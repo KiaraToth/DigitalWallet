@@ -14,7 +14,7 @@ export function Shell() {
         <Brand />
         <nav className="nav">
           <NavLink to="/" end className={navClass}>
-            Dashboard
+            Wallets
           </NavLink>
           {user.is_admin && (
             <>
@@ -26,6 +26,9 @@ export function Shell() {
               </NavLink>
               <NavLink to="/decisions" className={navClass}>
                 Decisions
+              </NavLink>
+              <NavLink to="/health" className={navClass}>
+                Health
               </NavLink>
             </>
           )}

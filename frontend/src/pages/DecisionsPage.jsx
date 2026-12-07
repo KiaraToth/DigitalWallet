@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { api } from "../api.js";
 import { Feedback, Field, PageHeader, Panel } from "../components/ui.jsx";
@@ -14,7 +15,8 @@ async function loadBase() {
 export function DecisionsPage() {
   const { user } = useSession();
   const { data: base } = useData(loadBase);
-  const [filter, field] = useForm({ account: "", transfer: "", rule: "" });
+  const [params] = useSearchParams();
+  const [filter, field] = useForm({ account: "", transfer: params.get("transfer") ?? "", rule: "" });
   const [decisions, setDecisions] = useState(null);
   const [replays, setReplays] = useState({});
   const [state, run] = useAction();
@@ -75,7 +77,9 @@ export function DecisionsPage() {
                   <tr key={decision.id}>
                     <td>
                       {formatDateTime(decision.created_at, user.time_zone)}
-                      <span className="sub">version {decision.rule_set_version}</span>
+                      <span className="sub">
+                        decision #{decision.id} · version {decision.rule_set_version}
+                      </span>
                     </td>
                     <td>
                       <span className={`pill ${decision.answer === "allow" ? "ok" : "bad"}`}>{decision.answer}</span>

@@ -8,7 +8,9 @@ import {
   describeMovement,
   describeResult,
   formatUnits,
+  grafanaPanelUrl,
   initials,
+  overallLine,
   words,
 } from "./format.js";
 
@@ -53,6 +55,16 @@ test("describeResult", () => {
   });
 });
 
+test("describeResult names the fraud decision when there is one", () => {
+  assert.equal(describeResult(transfer({ decision_id: 7 })).text, "Done: 10.00 EUR. Decision #7.");
+  assert.equal(describeResult(transfer({ status: "held", decision_id: 8 })).text, "Held for review: 10.00 EUR is set aside. Decision #8.");
+  assert.equal(
+    describeResult(transfer({ status: "declined", reason: "rule", decision_id: 9 })).text,
+    "Declined: rule. Nothing moved. Decision #9.",
+  );
+  assert.equal(describeResult(transfer({ kind: "top_up" })).text, "Done: 10.00 EUR.");
+});
+
 test("formatUnits writes whole smallest units as a decimal", () => {
   assert.equal(formatUnits(2550, 2), "25.50");
   assert.equal(formatUnits(5, 2), "0.05");
@@ -74,4 +86,18 @@ test("describeCondition", () => {
     describeCondition({ metric: "transfer_count", window_seconds: 60, op: ">=", value: 5 }),
     "transfer count in 60 s >= 5",
   );
+});
+test("grafanaPanelUrl asks for one panel of the wallet dashboard", () => {
+  const url = grafanaPanelUrl(4);
+  assert.ok(url.startsWith("/grafana/d-solo/wallet/wallet?"));
+  assert.ok(url.includes("panelId=4"));
+  assert.ok(url.includes("refresh=10s"));
+});
+
+test("overallLine names the worst status", () => {
+  const part = (status) => ({ name: "x", status, detail: "" });
+  assert.equal(overallLine(undefined), "Everything is working");
+  assert.equal(overallLine({ components: [part("ok"), part("off")] }), "Everything is working");
+  assert.equal(overallLine({ components: [part("ok"), part("warn")] }), "1 of 2 parts need a look");
+  assert.equal(overallLine({ components: [part("fail"), part("warn"), part("ok")] }), "1 of 3 parts are failing");
 });

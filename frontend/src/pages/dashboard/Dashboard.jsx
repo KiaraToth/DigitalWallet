@@ -33,21 +33,21 @@ export function Dashboard() {
     return () => clearInterval(timer);
   }, [reload]);
 
-  if (!data) return <PageHeader title="Dashboard">{error && <span className="msg bad">{error}</span>}</PageHeader>;
+  if (!data) return <PageHeader title="Wallets">{error && <span className="msg bad">{error}</span>}</PageHeader>;
 
   const wallets = data.wallets.wallets;
   const current = wallets.find((wallet) => wallet.id === selected) ?? wallets[0];
 
   return (
     <>
-      <PageHeader title="Dashboard">{error && <span className="msg bad">{error}</span>}</PageHeader>
+      <PageHeader title="Wallets">{error && <span className="msg bad">{error}</span>}</PageHeader>
       <div className="grid-main">
         <BalancePanel summary={data.wallets} />
         <FraudPanel fraud={data.overview.fraud} />
       </div>
       <div className="grid-side">
         <div className="stack">
-          <TransferStream transfers={data.transfers} myTag={user.tag} timeZone={user.time_zone} />
+          <TransferStream transfers={data.transfers} myTag={user.tag} timeZone={user.time_zone} isAdmin={user.is_admin} />
           <WalletsPanel wallets={wallets} selected={current?.id} onSelect={setSelected} onChange={reload} />
         </div>
         <div className="stack">

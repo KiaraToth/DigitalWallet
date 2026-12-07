@@ -4,6 +4,7 @@ import { AuthLayout } from "./components/AuthLayout.jsx";
 import { Shell } from "./components/Shell.jsx";
 import { Dashboard } from "./pages/dashboard/Dashboard.jsx";
 import { DecisionsPage } from "./pages/DecisionsPage.jsx";
+import { HealthPage } from "./pages/HealthPage.jsx";
 import { HoldsPage } from "./pages/HoldsPage.jsx";
 import { Profile } from "./pages/profile/Profile.jsx";
 import { RulesPage } from "./pages/rules/RulesPage.jsx";
@@ -28,6 +29,7 @@ export function App() {
           <Route path="/rules" element={<RulesPage />} />
           <Route path="/holds" element={<HoldsPage />} />
           <Route path="/decisions" element={<DecisionsPage />} />
+          <Route path="/health" element={<HealthPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
