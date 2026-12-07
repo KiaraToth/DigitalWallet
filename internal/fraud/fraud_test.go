@@ -75,7 +75,7 @@ func TestEveryChangeIsANewVersion(t *testing.T) {
 
 func TestCheckAppliesTheDefaultRules(t *testing.T) {
 	app, _ := testdb.Open(t)
-	checker := fraud.NewChecker(app, time.Second, fraud.Hold)
+	checker := fraud.NewChecker(app, fraud.NewRules(app), time.Second, fraud.Hold)
 	ctx := context.Background()
 
 	tests := []struct {
@@ -105,7 +105,7 @@ func TestCheckAppliesTheDefaultRules(t *testing.T) {
 
 func TestCheckFallsBackWhenTooSlow(t *testing.T) {
 	app, _ := testdb.Open(t)
-	checker := fraud.NewChecker(app, time.Nanosecond, fraud.Hold)
+	checker := fraud.NewChecker(app, fraud.NewRules(app), time.Nanosecond, fraud.Hold)
 
 	decision, err := checker.Check(context.Background(), anySender, 2500, eur)
 	if err != nil {

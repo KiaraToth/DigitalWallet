@@ -19,7 +19,7 @@ func sendAndDecide(t *testing.T, app *pgxpool.Pool, timeLimit time.Duration, amo
 	t.Helper()
 	ctx := context.Background()
 	people := users.NewService(app)
-	money := ledger.NewService(app, fraud.NewChecker(app, timeLimit, fraud.Hold))
+	money := ledger.NewService(app, fraud.NewChecker(app, fraud.NewRules(app), timeLimit, fraud.Hold))
 
 	sender, receiver := newUser(t, people), newUser(t, people)
 	wallet, err := money.OpenWallet(ctx, sender.ID, "EUR")
