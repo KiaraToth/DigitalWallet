@@ -45,6 +45,19 @@ var tables = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS sessions_user_time ON sessions (user_id, created_at)`,
 
+	`CREATE TABLE IF NOT EXISTS api_keys (
+		id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id      uuid NOT NULL REFERENCES users ON DELETE RESTRICT,
+		name         text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 50),
+		prefix       text NOT NULL,
+		key_hash     bytea NOT NULL UNIQUE,
+		scope        text NOT NULL CHECK (scope IN ('wallet', 'admin')),
+		created_at   timestamptz NOT NULL DEFAULT now(),
+		last_used_at timestamptz,
+		revoked_at   timestamptz
+	)`,
+	`CREATE INDEX IF NOT EXISTS api_keys_user ON api_keys (user_id, created_at)`,
+
 	`CREATE TABLE IF NOT EXISTS accounts (
 		id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 		kind       text NOT NULL CHECK (kind IN ('user', 'system', 'holds', 'fx')),
@@ -186,6 +199,7 @@ func grantsTo(role string) []string {
 		"GRANT SELECT, INSERT, UPDATE (rate, updated_at) ON currencies TO " + role,
 		"GRANT SELECT, INSERT, UPDATE (email, name, time_zone, password_hash, password_changed_at) ON users TO " + role,
 		"GRANT SELECT, INSERT, UPDATE (last_seen_at, expires_at, revoked_at) ON sessions TO " + role,
+		"GRANT SELECT, INSERT, UPDATE (last_used_at, revoked_at) ON api_keys TO " + role,
 		"GRANT SELECT, INSERT, UPDATE (balance, closed_at) ON accounts TO " + role,
 		"GRANT SELECT, INSERT, UPDATE (to_account, status, reason, posted_at, resolved_by, resolved_at) ON transfers TO " + role,
 		"GRANT SELECT, INSERT ON entries, rules, decisions TO " + role,

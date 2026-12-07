@@ -2,8 +2,10 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
+	"digitalwallet/internal/apikeys"
 	"digitalwallet/internal/users"
 )
 
@@ -35,13 +37,38 @@ func viewUser(user users.User) userView {
 		IsAdmin: user.IsAdmin, PasswordChangedAt: user.PasswordChangedAt.UTC(), CreatedAt: user.CreatedAt.UTC()}
 }
 
+// bearer reports whether the request carries an API key.
+func bearer(r *http.Request) bool {
+	return r.Header.Get("Authorization") != ""
+}
+
 func (s *Server) signedIn(r *http.Request) (signedIn, error) {
+	if bearer(r) {
+		return s.signedInByKey(r)
+	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return signedIn{}, users.ErrNotSignedIn
 	}
 	user, sessionID, err := s.users.Authenticate(r.Context(), cookie.Value)
 	return signedIn{user: user, sessionID: sessionID}, err
+}
+
+// signedInByKey is the API-key way in.
+func (s *Server) signedInByKey(r *http.Request) (signedIn, error) {
+	scheme, secret, found := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") {
+		return signedIn{}, apikeys.ErrInvalidKey
+	}
+	caller, err := s.keys.Authenticate(r.Context(), strings.TrimSpace(secret))
+	if err != nil {
+		return signedIn{}, err
+	}
+	user, err := s.users.User(r.Context(), caller.UserID)
+	if err != nil {
+		return signedIn{}, err
+	}
+	return signedIn{user: user, keyID: caller.KeyID, keyScope: caller.Scope}, nil
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, email, password string, remember bool) (users.User, error) {

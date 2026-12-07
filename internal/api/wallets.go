@@ -35,6 +35,7 @@ type transferView struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	PostedAt   *time.Time `json:"posted_at,omitempty"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	DecisionID *int64     `json:"decision_id,omitempty"`
 }
 
 type currencies struct {
@@ -67,7 +68,7 @@ func (c currencies) transfer(item ledger.HistoryItem) transferView {
 		FromWallet: t.FromAccount, ToWallet: t.ToAccount, FromTag: item.FromTag, ToTag: item.ToTag,
 		Amount: c.format(t.Amount, t.Currency), Currency: t.Currency,
 		ToAmount: c.format(t.ToAmount, t.ToCurrency), ToCurrency: t.ToCurrency,
-		Rate: plainNumber(t.Rate), CreatedAt: t.CreatedAt.UTC()}
+		Rate: plainNumber(t.Rate), CreatedAt: t.CreatedAt.UTC(), DecisionID: t.DecisionID}
 	if t.PostedAt != nil {
 		posted := t.PostedAt.UTC()
 		view.PostedAt = &posted
