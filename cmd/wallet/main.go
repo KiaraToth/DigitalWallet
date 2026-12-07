@@ -14,7 +14,7 @@ import (
 	"digitalwallet/internal/users"
 )
 
-const usage = "usage: go run ./cmd/wallet [reset | reset-test | grant-admin <usertag> | revoke-admin <usertag>]"
+const usage = "usage: go run ./cmd/wallet [reset | reset-test | grant-admin <usertag> | revoke-admin <usertag> | healthcheck]"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -25,6 +25,10 @@ func main() {
 }
 
 func run(logger *slog.Logger, args []string) error {
+	if len(args) == 1 && args[0] == "healthcheck" {
+		return healthcheck()
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		return err
