@@ -22,11 +22,15 @@ type Transfer struct {
 	Reason      *string
 	CreatedAt   time.Time
 	PostedAt    *time.Time
+
+	// DecisionID is the fraud decision saved for this transfer.
+	DecisionID *int64
 }
 
 const transferColumns = `transfers.id, transfers.kind, transfers.from_account, transfers.currency, transfers.amount,
 	transfers.to_user, transfers.to_account, transfers.to_currency, transfers.to_amount, transfers.rate::text,
-	transfers.status, transfers.reason, transfers.created_at, transfers.posted_at`
+	transfers.status, transfers.reason, transfers.created_at, transfers.posted_at,
+	(SELECT decisions.id FROM decisions WHERE decisions.transfer_id = transfers.id)`
 
 const (
 	Posted   = "posted"

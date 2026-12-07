@@ -25,7 +25,7 @@ func (f fixture) holdAmount(t *testing.T, amount string) {
 	t.Helper()
 	ctx := context.Background()
 	admin := f.newUser(t)
-	rules := fraud.NewRules(f.db)
+	rules := f.rules
 	ruleID := testdb.Unique("hold")
 	if _, err := rules.Save(ctx, fraud.Rule{RuleID: ruleID, Priority: 1, Action: fraud.Hold, When: fraud.When{All: []fraud.Condition{
 		{Metric: fraud.Amount, Op: "==", Value: json.Number(amount)},
@@ -55,7 +55,7 @@ func TestSendToUser(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM decisions WHERE transfer_id = $1 AND answer = 'allow'`, sent.ID); n != 1 {
 		t.Errorf("%d allow decisions saved, want 1", n)
 	}
-	if n := f.count(t, `SELECT count(*) FROM outbox WHERE transfer_id = $1 AND published_at IS NULL`, sent.ID); n != 1 {
+	if n := f.count(t, `SELECT count(*) FROM outbox WHERE transfer_id = $1`, sent.ID); n != 1 {
 		t.Errorf("%d outbox rows written, want 1", n)
 	}
 }
@@ -244,5 +244,67 @@ func TestSendRefusesBadReceivers(t *testing.T) {
 		if _, err := f.ledger.Send(ctx, ana.ID, key(), test.send); !errors.Is(err, test.want) {
 			t.Errorf("%s: error = %v, want %v", test.name, err, test.want)
 		}
+	}
+}
+
+func TestSendCarriesItsDecisionID(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	ana, bob, admin := f.newUser(t), f.newUser(t), f.newUser(t)
+	from := f.newWallet(t, ana.ID, "EUR", "1000")
+	f.holdAmount(t, "444.44")
+
+	savedID := func(transferID string) int64 {
+		t.Helper()
+		var id int64
+		if err := f.db.QueryRow(ctx, `SELECT id FROM decisions WHERE transfer_id = $1`, transferID).Scan(&id); err != nil {
+			t.Fatalf("no decision saved for transfer %s: %v", transferID, err)
+		}
+		return id
+	}
+
+	sameKey := key()
+	posted, err := f.ledger.Send(ctx, ana.ID, sameKey, ledger.SendRequest{FromWallet: from.ID, ToUser: bob.Tag, Amount: "10"})
+	if err != nil || posted.DecisionID == nil || *posted.DecisionID != savedID(posted.ID) {
+		t.Fatalf("posted send = %+v, %v; want its saved decision ID %d", posted, err, savedID(posted.ID))
+	}
+	again, err := f.ledger.Send(ctx, ana.ID, sameKey, ledger.SendRequest{FromWallet: from.ID, ToUser: bob.Tag, Amount: "10"})
+	if err != nil || again.DecisionID == nil || *again.DecisionID != *posted.DecisionID {
+		t.Errorf("repeated request = %+v, %v; want the same decision ID %d", again, err, *posted.DecisionID)
+	}
+
+	held, err := f.ledger.Send(ctx, ana.ID, key(), ledger.SendRequest{FromWallet: from.ID, ToUser: bob.Tag, Amount: "444.44"})
+	if err != nil || held.Status != ledger.Held || held.DecisionID == nil || *held.DecisionID != savedID(held.ID) {
+		t.Fatalf("held send = %+v, %v; want a decision ID", held, err)
+	}
+	approved, err := f.ledger.ApproveHold(ctx, admin.ID, held.ID)
+	if err != nil || approved.DecisionID == nil || *approved.DecisionID != *held.DecisionID {
+		t.Errorf("approved hold = %+v, %v; want the decision ID of the original send", approved, err)
+	}
+
+	history, err := f.ledger.History(ctx, ana.ID, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sends := 0
+	for _, item := range history {
+		if item.Kind != "transfer" {
+			if item.DecisionID != nil {
+				t.Errorf("history item %s (%s) has decision ID %d, want none", item.ID, item.Kind, *item.DecisionID)
+			}
+			continue
+		}
+		sends++
+		if item.DecisionID == nil || *item.DecisionID != savedID(item.ID) {
+			t.Errorf("history item %s has decision ID %v, want %d", item.ID, item.DecisionID, savedID(item.ID))
+		}
+	}
+	if sends != 2 {
+		t.Errorf("history has %d sends, want 2", sends)
+	}
+
+	topUp, err := f.ledger.TopUp(ctx, ana.ID, key(), from.ID, "5")
+	if err != nil || topUp.DecisionID != nil {
+		t.Errorf("top-up = %+v, %v; want no decision ID: it skips the fraud check", topUp, err)
 	}
 }

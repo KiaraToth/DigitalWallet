@@ -40,9 +40,13 @@ func (s *Service) moveCash(ctx context.Context, userID, key string, req request)
 	}
 	legs := []leg{{t.from, t.currency, -units}, {t.to, t.currency, units}}
 
-	return s.withKey(ctx, userID, key, req, func(tx pgx.Tx) (Transfer, error) {
-		return post(ctx, tx, t, Posted, legs)
-	})
+	return s.counted(s.withKey(ctx, userID, key, req, func(tx pgx.Tx) (Transfer, error) {
+		transfer, err := post(ctx, tx, t, Posted, legs)
+		if err != nil || transfer.Status != Posted {
+			return transfer, err
+		}
+		return transfer, writeOutbox(ctx, tx, transfer.ID)
+	}))
 }
 
 func (s *Service) walletAmount(ctx context.Context, userID, walletID, amount string) (money.Currency, int64, error) {

@@ -60,13 +60,29 @@ func (s *Service) Send(ctx context.Context, userID, key string, send SendRequest
 		return Transfer{}, err
 	}
 
-	return s.withKey(ctx, userID, key, req, func(tx pgx.Tx) (Transfer, error) {
+	transfer, err := s.withKey(ctx, userID, key, req, func(tx pgx.Tx) (Transfer, error) {
 		transfer, err := settle(ctx, tx, t, decision)
 		if err != nil {
 			return Transfer{}, err
 		}
-		return transfer, saveDecision(ctx, tx, transfer.ID, t.from, decision)
+		decisionID, err := saveDecision(ctx, tx, transfer.ID, t.from, decision)
+		if err != nil {
+			return Transfer{}, err
+		}
+		transfer.DecisionID = &decisionID
+		return transfer, nil
 	})
+	if err == nil {
+		s.recordPosted(ctx, transfer)
+	}
+	return s.counted(transfer, err)
+}
+
+// recordPosted tells the fraud check about a send that is now posted, so the next check counts it.
+func (s *Service) recordPosted(ctx context.Context, transfer Transfer) {
+	if transfer.Kind == "transfer" && transfer.Status == Posted && transfer.PostedAt != nil {
+		s.checker.Posted(ctx, transfer.FromAccount, transfer.ID, transfer.Amount, *transfer.PostedAt)
+	}
 }
 
 func (s *Service) receiver(ctx context.Context, senderID string, from money.Currency, send SendRequest) (receiver, error) {
@@ -188,23 +204,26 @@ func hasFunds(ctx context.Context, tx pgx.Tx, accountID string, amount int64) (b
 	return enough, err
 }
 
-func saveDecision(ctx context.Context, tx pgx.Tx, transferID, accountID string, decision fraud.Decision) error {
+func saveDecision(ctx context.Context, tx pgx.Tx, transferID, accountID string, decision fraud.Decision) (int64, error) {
 	var inputs any
 	if decision.Inputs != nil {
 		inputs = decision.Inputs
 	}
-	_, err := tx.Exec(ctx,
+	var id int64
+	err := tx.QueryRow(ctx,
 		`INSERT INTO decisions (transfer_id, account_id, answer, rule_id, rule_set_version, inputs, fallback, duration_ms)
-		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8)`,
+		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8)
+		RETURNING id`,
 		transferID, accountID, decision.Answer, decision.RuleID, decision.RuleSetVersion,
-		inputs, decision.Fallback, float64(decision.Duration)/float64(time.Millisecond))
-	return err
+		inputs, decision.Fallback, float64(decision.Duration)/float64(time.Millisecond)).Scan(&id)
+	return id, err
 }
 
+// writeOutbox saves the event for a posted transfer in the same transaction as the transfer.
 func writeOutbox(ctx context.Context, tx pgx.Tx, transferID string) error {
 	_, err := tx.Exec(ctx,
 		`INSERT INTO outbox (transfer_id, message_key, payload)
-		SELECT id, from_account::text, jsonb_build_object(
+		SELECT id, (CASE WHEN kind = 'top_up' THEN to_account ELSE from_account END)::text, jsonb_build_object(
 			'transfer_id', id, 'from_account', from_account, 'to_account', to_account,
 			'amount', amount, 'currency', currency, 'to_amount', to_amount, 'to_currency', to_currency,
 			'posted_at', posted_at)

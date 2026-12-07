@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +13,7 @@ import (
 
 	"digitalwallet/internal/database"
 	"digitalwallet/internal/fraud"
+	"digitalwallet/internal/metrics"
 )
 
 type Wallet struct {
@@ -35,6 +37,27 @@ var (
 type Service struct {
 	db      *pgxpool.Pool
 	checker *fraud.Checker
+	metrics *metrics.Metrics
+
+	drift atomic.Pointer[DriftStatus]
+}
+
+// WithMetrics makes the service report transfers, expired holds and the results of the ledger check.
+func (s *Service) WithMetrics(m *metrics.Metrics) *Service {
+	s.metrics = m
+	return s
+}
+
+// counted reports how a transfer ended, once.
+func (s *Service) counted(transfer Transfer, err error) (Transfer, error) {
+	if err == nil {
+		reason := ""
+		if transfer.Reason != nil {
+			reason = *transfer.Reason
+		}
+		s.metrics.Transfer(transfer.Kind, transfer.Status, reason)
+	}
+	return transfer, err
 }
 
 func NewService(db *pgxpool.Pool, checker *fraud.Checker) *Service {

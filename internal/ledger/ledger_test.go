@@ -19,12 +19,14 @@ type fixture struct {
 	db     *pgxpool.Pool
 	ledger *ledger.Service
 	users  *users.Service
+	rules  *fraud.Rules
 }
 
 func setup(t *testing.T) fixture {
 	app, _ := testdb.Open(t)
-	checker := fraud.NewChecker(app, time.Second, fraud.Hold)
-	return fixture{db: app, ledger: ledger.NewService(app, checker), users: users.NewService(app)}
+	rules := fraud.NewRules(app)
+	checker := fraud.NewChecker(app, rules, time.Second, fraud.Hold)
+	return fixture{db: app, ledger: ledger.NewService(app, checker), users: users.NewService(app), rules: rules}
 }
 
 func key() string {
@@ -196,5 +198,38 @@ func TestWalletsArePrivate(t *testing.T) {
 	}
 	if _, err := f.ledger.TopUp(ctx, owner.ID, key(), "not-an-id", "1"); !errors.Is(err, ledger.ErrWalletNotFound) {
 		t.Errorf("a malformed wallet ID: error = %v, want %v", err, ledger.ErrWalletNotFound)
+	}
+}
+
+func TestCashMovesWriteOutboxRowsKeyedByTheWallet(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	user := f.newUser(t)
+	wallet := f.newWallet(t, user.ID, "EUR", "")
+
+	topUp, err := f.ledger.TopUp(ctx, user.ID, key(), wallet.ID, "20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawal, err := f.ledger.Withdraw(ctx, user.ID, key(), wallet.ID, "5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	declined, err := f.ledger.Withdraw(ctx, user.ID, key(), wallet.ID, "500")
+	if err != nil || declined.Status != ledger.Declined {
+		t.Fatalf("Withdraw(500) = %+v, %v; want declined", declined, err)
+	}
+
+	for name, transfer := range map[string]ledger.Transfer{"top-up": topUp, "withdrawal": withdrawal} {
+		var rowKey string
+		if err := f.db.QueryRow(ctx, `SELECT message_key FROM outbox WHERE transfer_id = $1`, transfer.ID).Scan(&rowKey); err != nil {
+			t.Fatalf("%s: no outbox row: %v", name, err)
+		}
+		if rowKey != wallet.ID {
+			t.Errorf("%s: message key %s, want the customer's wallet %s", name, rowKey, wallet.ID)
+		}
+	}
+	if n := f.count(t, `SELECT count(*) FROM outbox WHERE transfer_id = $1`, declined.ID); n != 0 {
+		t.Errorf("a declined withdrawal wrote %d outbox rows, want 0", n)
 	}
 }

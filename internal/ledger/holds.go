@@ -20,7 +20,11 @@ var ErrHoldNotFound = errors.New("no held transfer has this ID")
 var errHoldsShort = errors.New("the holds account doesn't cover the held amount")
 
 func (s *Service) ApproveHold(ctx context.Context, adminID, transferID string) (Transfer, error) {
-	return s.resolve(ctx, transferID, adminID, "")
+	transfer, err := s.resolve(ctx, transferID, adminID, "")
+	if err == nil {
+		s.recordPosted(ctx, transfer)
+	}
+	return transfer, err
 }
 
 func (s *Service) DeclineHold(ctx context.Context, adminID, transferID string) (Transfer, error) {
@@ -46,6 +50,7 @@ func (s *Service) ExpireHolds(ctx context.Context, olderThan time.Duration) (int
 			return expired, err
 		}
 		expired++
+		s.metrics.HoldsExpired(1)
 	}
 	return expired, nil
 }
@@ -113,6 +118,9 @@ func (s *Service) resolve(ctx context.Context, transferID, adminID, declineReaso
 		}
 		return nil
 	})
+	if err == nil {
+		s.counted(resolved, nil)
+	}
 	return resolved, err
 }
 

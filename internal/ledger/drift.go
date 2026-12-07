@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -38,8 +39,36 @@ var driftChecks = []struct {
 			WHERE status = 'held' AND currency = holds.currency)`},
 }
 
-func (s *Service) CheckDrift(ctx context.Context) ([]Problem, error) {
-	var problems []Problem
+// DriftStatus is the result of the last ledger check since the program started.
+type DriftStatus struct {
+	FinishedAt time.Time
+	Duration   time.Duration
+	Problems   []Problem
+	Err        error // set if the check could not run to the end
+}
+
+// LastDrift returns the result of the last ledger check, or nil if none ran yet.
+func (s *Service) LastDrift() *DriftStatus {
+	return s.drift.Load()
+}
+
+func (s *Service) CheckDrift(ctx context.Context) (problems []Problem, err error) {
+	started := time.Now()
+	defer func() {
+		finished := time.Now()
+		s.drift.Store(&DriftStatus{FinishedAt: finished, Duration: finished.Sub(started), Problems: problems, Err: err})
+		if err == nil {
+			counts := make(map[string]int, len(driftChecks))
+			for _, check := range driftChecks {
+				counts[check.name] = 0
+			}
+			for _, problem := range problems {
+				counts[problem.Check]++
+			}
+			s.metrics.DriftRun(counts, finished)
+		}
+	}()
+
 	for _, check := range driftChecks {
 		rows, _ := s.db.Query(ctx, check.query)
 		subjects, err := pgx.CollectRows(rows, pgx.RowTo[string])
