@@ -1,0 +1,58 @@
+{
+  "wallet": {
+    "behaviour_read_from": "Redis",
+    "db_pool_max_connections": 16.0
+  },
+  "k6": {
+    "scenario": "load",
+    "label": "redis-500rps-pool16",
+    "users": 10000,
+    "traffic_seconds": 60,
+    "requests": 29413,
+    "requests_per_second": 490.21666666666664,
+    "request_failed_rate": 0,
+    "checks_pass_rate": 1,
+    "latency_ms": {
+      "avg": 231.84749264862467,
+      "p50": 42.923646,
+      "p90": 697.3092577999997,
+      "p95": 959.9747046,
+      "p99": 1119.6160526400004,
+      "max": 1264.981625
+    },
+    "dropped_iterations": 2002,
+    "posted": 27999,
+    "held": 0,
+    "declined": 0,
+    "declined_by_rule": 0,
+    "declined_no_funds": 0,
+    "declined_by_fallback": 0,
+    "replay_same_transfer_rate": 1,
+    "thresholds_ok": false
+  },
+  "server": {
+    "fraud_checks": 27999.0,
+    "fraud_decisions": {
+      "allow": 27999.0
+    },
+    "fallback_count": 0.0,
+    "fallback_rate": 0.0,
+    "fraud_check_ms": {
+      "p50": 0.32303059670497025,
+      "p95": 1.4483020698576952,
+      "p99": 2.8410037878787717
+    },
+    "transfers_by_status": {
+      "posted": 27999.0
+    },
+    "posted_share": 1.0,
+    "held_share": 0.0,
+    "declined_share": 0.0,
+    "db_pool_waits": 107483.0,
+    "outbox_drained_after_seconds": 4.641557216644287,
+    "outbox_unpublished_now": 0.0,
+    "ledger_check_ran_after_run": true,
+    "ledger_problems": 0.0
+  },
+  "k6_exit_code": 99
+}

@@ -1,0 +1,46 @@
+:root {
+  --earth: #d7cab7;
+  --olive: #71774b;
+  --kelp: #383c23;
+  --pink: #85383e;
+  --burgundy: #3e0911;
+
+  --surface: #e6ddcf;
+  --field: #f1ebe2;
+  --line: #b9a68f;
+  --text: var(--burgundy);
+  --text-muted: #6d4a44;
+  --ok: #4c522e;
+  --bad: var(--pink);
+
+  --on-dark: #f1ebe2;
+  --on-dark-muted: #cbbfac;
+
+  --pink-fill: linear-gradient(180deg, var(--pink), color-mix(in srgb, var(--pink) 85%, black));
+  --burgundy-fill: linear-gradient(180deg, var(--burgundy), color-mix(in srgb, var(--burgundy) 80%, black));
+  --kelp-fill: linear-gradient(180deg, var(--kelp), color-mix(in srgb, var(--kelp) 80%, black));
+  --olive-fill: linear-gradient(180deg, var(--olive), color-mix(in srgb, var(--olive) 85%, black));
+
+  --cut: 12px;
+  --display: "Marcellus", "Optima", "Candara", "Segoe UI", sans-serif;
+  --sans: "Montserrat", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  color-scheme: light;
+}
+
+.panel.kelp {
+  --surface: #44492c;
+  --field: #2e321c;
+  --line: #575d3b;
+  --text: var(--on-dark);
+  --text-muted: var(--on-dark-muted);
+  color: var(--text);
+}
+
+.sidebar {
+  --surface: var(--burgundy);
+  --field: #531520;
+  --line: #6a2530;
+  --text: var(--on-dark);
+  --text-muted: var(--on-dark-muted);
+  color: var(--text);
+}

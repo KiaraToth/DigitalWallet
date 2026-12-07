@@ -1,0 +1,27 @@
+{
+  "scenario": "load",
+  "label": "postgres-200rps",
+  "users": 4000,
+  "traffic_seconds": 60,
+  "requests": 12596,
+  "requests_per_second": 209.93333333333334,
+  "request_failed_rate": 0,
+  "checks_pass_rate": 1,
+  "latency_ms": {
+    "avg": 13.212552999523636,
+    "p50": 11.2366405,
+    "p90": 16.4688395,
+    "p95": 22.265490749999998,
+    "p99": 57.48374939999961,
+    "max": 131.508187
+  },
+  "dropped_iterations": 0,
+  "posted": 12000,
+  "held": 0,
+  "declined": 0,
+  "declined_by_rule": 0,
+  "declined_no_funds": 0,
+  "declined_by_fallback": 0,
+  "replay_same_transfer_rate": 1,
+  "thresholds_ok": true
+}

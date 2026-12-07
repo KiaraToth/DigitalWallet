@@ -1,0 +1,52 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  background: var(--earth);
+  color: var(--text);
+  font: 16px/1.55 var(--sans);
+}
+h1,
+h2,
+p {
+  margin: 0;
+  font-weight: 400;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+a {
+  color: var(--pink);
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+.title {
+  font-family: var(--display);
+  letter-spacing: 0.01em;
+}
+.label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.small {
+  font-size: 14px;
+}
+.sub {
+  display: block;
+  font-size: 13px;
+  color: var(--text-muted);
+}

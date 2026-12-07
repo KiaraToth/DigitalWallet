@@ -1,0 +1,5 @@
+# An experiment: the wallet's database pool is 4 connections by default (pgx uses the larger of 4 and the number of CPUs).
+services:
+  wallet:
+    environment:
+      DATABASE_URL: postgres://wallet_app:${WALLET_APP_PASSWORD}@postgres:5432/wallet?sslmode=disable&pool_max_conns=16

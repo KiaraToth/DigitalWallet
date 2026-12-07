@@ -1,0 +1,27 @@
+{
+  "scenario": "spike",
+  "label": "postgres",
+  "users": 1000,
+  "traffic_seconds": 90,
+  "requests": 8935,
+  "requests_per_second": 99.27777777777777,
+  "request_failed_rate": 0,
+  "checks_pass_rate": 1,
+  "latency_ms": {
+    "avg": 11.451358828987184,
+    "p50": 10.666516,
+    "p90": 14.7313802,
+    "p95": 17.273062999999972,
+    "p99": 30.762513459999994,
+    "max": 62.723204
+  },
+  "dropped_iterations": 0,
+  "posted": 5108,
+  "held": 0,
+  "declined": 3391,
+  "declined_by_rule": 3391,
+  "declined_no_funds": 0,
+  "declined_by_fallback": 0,
+  "replay_same_transfer_rate": 1,
+  "thresholds_ok": true
+}

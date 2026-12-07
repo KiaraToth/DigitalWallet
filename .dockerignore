@@ -1,0 +1,9 @@
+.env
+.git
+.github
+docs
+compose.yaml
+Dockerfile
+frontend/node_modules
+web/dist/*
+!web/dist/.gitkeep

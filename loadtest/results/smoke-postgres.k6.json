@@ -1,0 +1,27 @@
+{
+  "scenario": "smoke",
+  "label": "postgres",
+  "users": 1000,
+  "traffic_seconds": 30,
+  "requests": 117,
+  "requests_per_second": 3.9,
+  "request_failed_rate": 0,
+  "checks_pass_rate": 1,
+  "latency_ms": {
+    "avg": 11.231988632478638,
+    "p50": 11.036323,
+    "p90": 12.666365200000001,
+    "p95": 13.680323799999998,
+    "p99": 14.54837152,
+    "max": 18.107774
+  },
+  "dropped_iterations": 0,
+  "posted": 115,
+  "held": 0,
+  "declined": 0,
+  "declined_by_rule": 0,
+  "declined_no_funds": 0,
+  "declined_by_fallback": 0,
+  "replay_same_transfer_rate": 1,
+  "thresholds_ok": true
+}
