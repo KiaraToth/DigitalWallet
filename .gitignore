@@ -1,4 +1,11 @@
 .env
 docs/
 frontend/node_modules/
-frontend/dist/
+web/dist/*
+!web/dist/.gitkeep
+
+# Results of a load test run in CI or by hand; loadtest/RESULTS.md has the ones that matter.
+loadtest/results/*-ci.*
+
+__pycache__/
+*.pyc
