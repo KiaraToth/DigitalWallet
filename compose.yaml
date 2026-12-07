@@ -1,0 +1,185 @@
+# The whole system in containers. Passwords come from .env: letters and digits only, they go inside database URLs.
+
+name: digitalwallet
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      WALLET_OWNER_PASSWORD: ${WALLET_OWNER_PASSWORD:?set WALLET_OWNER_PASSWORD in .env}
+      WALLET_APP_PASSWORD: ${WALLET_APP_PASSWORD:?set WALLET_APP_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/10-wallet.sh:ro
+    healthcheck:
+      # Over TCP: during first-time setup the server listens only on its socket, so this stays unhealthy until setup has finished.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # Append-only file: recent behaviour survives a restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  kafka:
+    # One broker that is also its own controller (KRaft, no ZooKeeper).
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # A single broker, so every internal topic has one copy.
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 15s
+      start_period: 30s
+      retries: 12
+    restart: unless-stopped
+
+  wallet:
+    build: .
+    image: digitalwallet:local
+    environment:
+      DATABASE_URL: postgres://wallet_app:${WALLET_APP_PASSWORD}@postgres:5432/wallet?sslmode=disable
+      OWNER_DATABASE_URL: postgres://wallet_owner:${WALLET_OWNER_PASSWORD}@postgres:5432/wallet?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      # The wallet does not wait for Kafka: if it is down, events wait in the outbox table and go out when it is back.
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-wallet.transfers}
+      OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-500}
+      OUTBOX_BATCH: ${OUTBOX_BATCH:-100}
+      # /metrics is on this port, which is not published: only Prometheus, inside the Compose network, reads it.
+      METRICS_ADDRESS: 0.0.0.0:9090
+      # Admins reach Grafana through the wallet, at /grafana/.
+      GRAFANA_URL: http://grafana:3000
+      ADDRESS: 0.0.0.0:8080
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      FRAUD_TIME_LIMIT_MS: ${FRAUD_TIME_LIMIT_MS:-100}
+      FRAUD_FALLBACK_ACTION: ${FRAUD_FALLBACK_ACTION:-hold}
+      HOLD_EXPIRY_HOURS: ${HOLD_EXPIRY_HOURS:-24}
+      HOLD_EXPIRY_CHECK_SECONDS: ${HOLD_EXPIRY_CHECK_SECONDS:-60}
+      DRIFT_CHECK_SECONDS: ${DRIFT_CHECK_SECONDS:-300}
+      RULES_RELOAD_SECONDS: ${RULES_RELOAD_SECONDS:-30}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/wallet", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  prometheus:
+    # Only reads: it scrapes the wallet's metrics and evaluates alert rules.
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  grafana:
+    # Set up entirely from files (deploy/grafana), nothing by hand.
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_SERVER_ROOT_URL: http://localhost:8080/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_LIVE_MAX_CONNECTIONS: "0"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/grafana/api/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 10
+    restart: unless-stopped
+
+  k6:
+    # The load generator.
+    image: grafana/k6:2.4.0
+    profiles: ["load"]
+    environment:
+      BASE_URL: http://wallet:8080
+    volumes:
+      - ./loadtest:/scripts
+    depends_on:
+      wallet:
+        condition: service_healthy
+
+  consumer:
+    # An example reader of the events: same image, other program.
+    image: digitalwallet:local
+    entrypoint: ["/consumer"]
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-wallet.transfers}
+      KAFKA_GROUP: audit
+    depends_on:
+      kafka:
+        condition: service_healthy
+      wallet:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  kafka-data:
+  prometheus-data:
+  grafana-data:

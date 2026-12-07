@@ -1,0 +1,38 @@
+# Alert rules.
+groups:
+  - name: wallet
+    rules:
+      - alert: LedgerDrift
+        expr: sum(ledger_drift_problems) > 0
+        for: 0m
+        labels: {severity: critical}
+        annotations:
+          summary: The ledger check found problems (balances and entries disagree).
+
+      - alert: OutboxBacklog
+        expr: outbox_oldest_unpublished_seconds > 60
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: An event has waited more than 60 s in the outbox; Kafka or the relay is stuck.
+
+      - alert: FraudFallbackRate
+        expr: sum(rate(fraud_fallbacks_total[5m])) / sum(rate(fraud_decisions_total[5m])) > 0.05
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 5 % of fraud checks used the fallback action.
+
+      - alert: SlowRequests
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.3
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: The 95th percentile of request time is above 300 ms.
+
+      - alert: WalletDown
+        expr: up{job="wallet"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: Prometheus cannot scrape the wallet.
